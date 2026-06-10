@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<script src="https://p.trellocdn.com/power-up.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Outfit',system-ui,sans-serif;font-size:12px;color:#0f172a;padding:14px;background:#f8fafc}
+.row{display:flex;gap:8px;margin-bottom:7px;align-items:center}
+.lbl{font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.05em;min-width:100px;flex-shrink:0}
+.val{font-size:13px;color:#0f172a;font-weight:600}
+.mono{font-family:'Courier New',monospace;font-weight:800;font-size:13px;letter-spacing:0.05em}
+.badge{padding:2px 8px;border-radius:99px;font-size:10px;font-weight:700;border:1.5px solid}
+.empty{color:#94a3b8;font-size:11px;text-align:center;padding:20px}
+hr{border:none;border-top:1px solid #f1f5f9;margin:8px 0}
+</style>
+</head>
+<body>
+<div id="root"><div class="empty">Cargando...</div></div>
+<script>
+var t = TrelloPowerUp.iframe();
+
+t.card('desc','name').then(function(card){
+  var root = document.getElementById('root');
+  var desc = card.desc || '';
+  if(!desc){ root.innerHTML='<div class="empty">Sin datos</div>'; t.sizeTo('body'); return; }
+
+  function get(label){
+    var m = desc.match(new RegExp(label+'[\\s:*]+\\*?\\*?([^\\n*]+)\\*?\\*?','i'));
+    return m ? m[1].trim().replace(/\*\*/g,'').trim() : null;
+  }
+
+  var qty  = get('Unidades en stock');
+  var pvp  = get('PVP');
+  var ref  = get('Referencia');
+  var alm  = get('Almacén');
+  var ult  = get('Última entrada');
+  var marca= get('Marca');
+  var mod  = get('Modelo');
+  var lv   = get('Medida completa');
+  var ic   = get('Índice de carga');
+  var cv   = get('Código de velocidad');
+
+  var html = '';
+  if(qty){ var qNum=parseInt(qty)||0;
+    var qColor = qNum===0?'#991b1b':qNum<=2?'#92400e':'#065f46';
+    var qBg    = qNum===0?'#fee2e2':qNum<=2?'#fef3c7':'#d1fae5';
+    var qBord  = qNum===0?'#fca5a5':qNum<=2?'#fbbf24':'#6ee7b7';
+    html+='<div class="row"><div class="lbl">Stock</div><div class="val"><span class="badge" style="color:'+qColor+';background:'+qBg+';border-color:'+qBord+'">'+qty+' uds.</span></div></div>';
+  }
+  if(pvp)  html+='<div class="row"><div class="lbl">PVP</div><div class="val" style="color:#1d4ed8;font-size:15px;font-weight:800">'+pvp+'</div></div>';
+  if(lv)   html+='<div class="row"><div class="lbl">Medida</div><div class="mono">'+lv+'</div></div>';
+  if(ref)  html+='<div class="row"><div class="lbl">Referencia</div><div class="mono" style="font-size:11px">'+ref+'</div></div>';
+  if(alm)  html+='<div class="row"><div class="lbl">Almacén</div><div class="val">'+alm+'</div></div>';
+  if(ic || cv){ html+='<hr>';
+    if(ic) html+='<div class="row"><div class="lbl">Índice carga</div><div class="val" style="font-size:11px">'+ic+'</div></div>';
+    if(cv) html+='<div class="row"><div class="lbl">Vel. máx.</div><div class="val" style="font-size:11px">'+cv+'</div></div>';
+  }
+  if(ult)  html+='<hr><div class="row"><div class="lbl">Última entrada</div><div class="val" style="color:#64748b;font-size:11px">'+ult+'</div></div>';
+
+  root.innerHTML = html || '<div class="empty">Sin datos de stock</div>';
+  t.sizeTo('body');
+});
+</script>
+</body>
+</html>

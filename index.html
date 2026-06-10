@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Neumáticos Stock Power-Up</title></head>
+<body>
+<script src="https://p.trellocdn.com/power-up.min.js"></script>
+<script>
+var BASE_URL = 'https://coletrickle2025.github.io/NEUMATICOS-STOCK/';
+var API_KEY   = 'a94def1efe06824418ef1ebc9bd12b4c';
+var API_TOKEN = 'ATTAd63dce7afe7a2caaaab52dd8241ee74a60ce42b48610f1d359b3e83b3aa68f1eA5746F5A';
+
+var _svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+  +'<rect width="24" height="24" rx="4" fill="%230c1a35"/>'
+  +'<text x="12" y="17" font-family="Arial,sans-serif" font-size="12" font-weight="bold" '
+  +'fill="%23ffffff" text-anchor="middle">N</text></svg>';
+var ICON_URL = 'data:image/svg+xml;charset=utf-8,' + _svg;
+
+TrelloPowerUp.initialize({
+
+  'board-buttons': function(t) {
+    return [
+      {
+        icon: { dark: ICON_URL, light: ICON_URL },
+        text: 'Actualizar Stock',
+        callback: function(t) {
+          return t.modal({
+            url:       BASE_URL + 'import-stock.html',
+            title:     'Actualizar Stock de Neumáticos',
+            height:    900,
+            fullscreen: true
+          });
+        }
+      }
+    ];
+  },
+
+  'card-buttons': function(t) {
+    return [
+      {
+        icon: ICON_URL,
+        text: 'Ver ficha',
+        callback: function(t) {
+          return t.popup({
+            title: 'Ficha del neumático',
+            url:   BASE_URL + 'card-detail.html',
+            height: 320
+          });
+        }
+      }
+    ];
+  }
+
+}, {
+  appKey:  API_KEY,
+  appName: 'Neumáticos Stock'
+});
+</script>
+</body>
+</html>

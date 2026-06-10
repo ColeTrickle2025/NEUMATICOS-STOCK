@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Actualizar Stock · Neumáticos</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://p.trellocdn.com/power-up.min.js"></script>
+<script src="https://unpkg.com/xlsx/dist/xlsx.full.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Outfit',system-ui,sans-serif;background:#f8fafc;color:#0f172a;font-size:13px;padding:20px}
+:root{
+  --navy:#0c1a35;--blue:#1d4ed8;--blue-l:#dbeafe;
+  --green:#059669;--green-l:#d1fae5;
+  --amber:#d97706;--amber-l:#fef3c7;
+  --red:#dc2626;--red-l:#fee2e2;
+  --border:#e2e8f0;--muted:#64748b;--bg:#f8fafc
+}
+button{font-family:inherit;cursor:pointer;border:none;outline:none}
+.btn{border-radius:8px;padding:8px 16px;font-size:13px;font-weight:700;display:inline-flex;align-items:center;gap:6px;transition:all 0.15s}
+.btn-primary{background:var(--blue);color:white}.btn-primary:hover{background:#1e40af}
+.btn-primary:disabled{background:#94a3b8;cursor:not-allowed}
+.btn-ghost{background:white;color:var(--muted);border:1.5px solid var(--border)}
+.btn-success{background:var(--green-l);color:var(--green);border:1.5px solid #6ee7b7}
+.card{background:white;border:1.5px solid var(--border);border-radius:12px;padding:16px;margin-bottom:14px}
+.section-title{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:12px}
+.alert{padding:10px 14px;border-radius:8px;font-size:12px;margin-bottom:12px;font-weight:500}
+.alert-ok{background:var(--green-l);border:1.5px solid #6ee7b7;color:#065f46}
+.alert-warn{background:var(--amber-l);border:1.5px solid #fbbf24;color:#92400e}
+.alert-info{background:var(--blue-l);border:1.5px solid #93c5fd;color:#1e3a8a}
+.drop-zone{border:2.5px dashed var(--border);border-radius:12px;padding:36px 20px;text-align:center;cursor:pointer;transition:all 0.2s;background:white}
+.drop-zone:hover,.drop-zone.over{border-color:var(--blue);background:#eff6ff}
+/* Stats */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
+.stat{background:white;border:1.5px solid var(--border);border-radius:10px;padding:12px 14px}
+.stat-val{font-family:'Syne',sans-serif;font-weight:800;font-size:22px;margin-bottom:2px}
+.stat-lbl{font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em}
+/* Table */
+table{width:100%;border-collapse:collapse;font-size:11px}
+th{background:var(--bg);padding:7px 10px;text-align:left;font-weight:700;color:var(--muted);text-transform:uppercase;font-size:10px;letter-spacing:0.05em;border-bottom:2px solid var(--border);white-space:nowrap}
+td{padding:8px 10px;border-bottom:1px solid var(--bg);vertical-align:middle}
+tr:hover td{background:#fafafa}
+.ref{font-family:'Courier New',monospace;font-weight:800;font-size:11px;letter-spacing:0.04em}
+.badge{padding:3px 8px;border-radius:99px;font-size:10px;font-weight:700;border:1.5px solid;white-space:nowrap}
+.badge-new{background:var(--blue-l);color:#1e3a8a;border-color:#93c5fd}
+.badge-upd{background:var(--amber-l);color:#92400e;border-color:#fbbf24}
+.badge-ok{background:var(--green-l);color:#065f46;border-color:#6ee7b7}
+.badge-nomatch{background:#f1f5f9;color:var(--muted);border-color:#cbd5e1}
+.badge-zero{background:var(--red-l);color:#991b1b;border-color:#fca5a5}
+.chg{color:var(--amber);font-weight:700}
+.progress-bar{height:6px;background:#e2e8f0;border-radius:99px;overflow:hidden;margin:8px 0}
+.progress-fill{height:100%;background:var(--blue);border-radius:99px;transition:width 0.3s}
+.log{background:#0f172a;color:#e2e8f0;font-family:monospace;font-size:11px;border-radius:8px;padding:12px;max-height:200px;overflow-y:auto;margin-top:10px;line-height:1.7}
+.log .ok{color:#4ade80}.log .err{color:#f87171}.log .info{color:#93c5fd}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+var t = TrelloPowerUp.iframe();
+var API_KEY   = 'a94def1efe06824418ef1ebc9bd12b4c';
+var API_TOKEN = 'ATTAd63dce7afe7a2caaaab52dd8241ee74a60ce42b48610f1d359b3e83b3aa68f1eA5746F5A';
+var BOARD_ID  = 'bNk7maog';
+
+// List IDs (populated after loading)
+var LIST_IDS = { activa:'', dormida:'', liquidar:'' };
+
+var state = {
+  step: 'upload',   // upload | preview | updating | done
+  rows: [],         // parsed from excel
+  matches: [],      // crossed with trello cards
+  boardCards: null,
+  boardLists: null,
+  results: [],
+  msg: null
+};
+
+// ── Helpers ───────────────────────────────────────────────────────────────
+function normRef(r){ return String(r||'').trim().toUpperCase().replace(/\s+/g,''); }
+
+function parseXLSDate(v){
+  if(!v) return '';
+  if(v instanceof Date) return v.toISOString().split('T')[0];
+  if(typeof v === 'number'){
+    var d = new Date(Math.round((v - 25569)*86400*1000));
+    return d.toISOString().split('T')[0];
+  }
+  return String(v).trim();
+}
+
+// ── Parse Excel ───────────────────────────────────────────────────────────
+function parseExcel(file){
+  return new Promise(function(resolve, reject){
+    var reader = new FileReader();
+    reader.onload = function(e){
+      try{
+        var wb = XLSX.read(e.target.result, {type:'binary', cellDates:true});
+        var ws = wb.Sheets[wb.SheetNames[0]];
+        var rows = XLSX.utils.sheet_to_json(ws, {header:1, defval:'', raw:false});
+
+        // Find header row
+        var hRow = -1;
+        for(var i=0;i<Math.min(rows.length,5);i++){
+          var r = rows[i].map(function(c){return String(c||'').toLowerCase();});
+          if(r.some(function(c){return c.includes('referenci')||c.includes('cdad');})){
+            hRow = i; break;
+          }
+        }
+        if(hRow<0){reject('No se encontró la fila de cabeceras');return;}
+
+        var hdrs = rows[hRow].map(function(c){return String(c||'').toLowerCase().trim();});
+        var ci = {};
+        hdrs.forEach(function(h,i){
+          if(h.includes('almacén')||h.includes('almacen')) ci.alm=i;
+          else if(h.includes('categoría stock')||h.includes('categoria stock')) ci.cat=i;
+          else if(h.includes('referencia editada')) ci.ref=i;
+          else if(h.includes('referencia (descrip)')||h.includes('descrip')) ci.desc=i;
+          else if(h.includes('cdad stock')||h.includes('cdad')) ci.qty=i;
+          else if(h.includes('pvp')) ci.pvp=i;
+          else if(h.includes('precio compra')||h.includes('compra')) ci.buy=i;
+          else if(h.includes('ult. entrada')||h.includes('ultima entrada')) ci.ult=i;
+        });
+
+
+        var results = [];
+        for(var r=hRow+1;r<rows.length;r++){
+          var row = rows[r];
+          if(!row||row.every(function(c){return !c;})) continue;
+          var ref = normRef(row[ci.ref]);
+          if(!ref) continue;
+          var desc = String(row[ci.desc]||'').toUpperCase();
+
+          // Only tyres
+          var hasSize = /\d{3}\/\d{2}/.test(desc);
+          if(!hasSize) continue;
+
+          var almRaw = String(row[ci.alm]||'').replace('Magatz. ','').replace(' OP/SAAB','').trim();
+          var catRaw = String(row[ci.cat]||'').toLowerCase();
+          var cat = catRaw.includes('activ')||catRaw.includes('viva') ? 'activa'
+                  : catRaw.includes('dorm')||catRaw.includes('1 any')||catRaw.includes('2 any') ? 'dormida'
+                  : 'liquidar';
+
+          results.push({
+            ref:      ref,
+            desc:     desc,
+            alm:      almRaw,
+            qty:      parseInt(String(row[ci.qty]||0).replace(',','.'))||0,
+            pvp:      parseFloat(String(row[ci.pvp]||0).replace(',','.'))||0,
+            ult:      parseXLSDate(row[ci.ult]),
+            cat:      cat,
+          });
+        }
+        resolve(results);
+      }catch(err){ reject('Error leyendo archivo: '+err.message); }
+    };
+    reader.readAsBinaryString(file);
+  });
+}
+
+// ── Load Trello board ─────────────────────────────────────────────────────
+function loadBoard(){
+  if(state.boardCards) return Promise.resolve();
+  return Promise.all([
+    fetch('https://api.trello.com/1/boards/'+BOARD_ID+'/cards?key='+API_KEY+'&token='+API_TOKEN+'&filter=open&fields=id,name,desc,idList').then(function(r){return r.json();}),
+    fetch('https://api.trello.com/1/boards/'+BOARD_ID+'/lists?key='+API_KEY+'&token='+API_TOKEN+'&filter=open&fields=id,name').then(function(r){return r.json();})
+  ]).then(function(res){
+    state.boardCards = res[0];
+    state.boardLists = res[1];
+    // Map list names to IDs
+    res[1].forEach(function(l){
+      var n = l.name.toLowerCase();
+      if(n.includes('activo')) LIST_IDS.activa = l.id;
+      else if(n.includes('dormida')) LIST_IDS.dormida = l.id;
+      else if(n.includes('liquidar')) LIST_IDS.liquidar = l.id;
+    });
+  });
+}
+
+// ── Cross Excel rows with Trello cards ────────────────────────────────────
+function crossData(rows){
+  return rows.map(function(row){
+    // Find card by reference in description
+    var match = null;
+    for(var i=0;i<state.boardCards.length;i++){
+      var card = state.boardCards[i];
+      var descRef = (card.desc||'').match(/Referencia[:\s`*]+([A-Z0-9]+)/i);
+      if(descRef && normRef(descRef[1]) === normRef(row.ref)){
+        match = card; break;
+      }
+      // Also check card name
+      if(card.name.toUpperCase().indexOf(normRef(row.ref)) !== -1){
+        match = card; break;
+      }
+    }
+
+    if(!match) return Object.assign({},row,{status:'nomatch'});
+
+    // Extract current values from description
+    var desc = match.desc || '';
+    var curQty = (desc.match(/Unidades en stock[:\s*]+\*?\*?(\d+)/i)||[])[1]||'?';
+    var curPvp = (desc.match(/PVP[:\s*]+\*?\*?([\d,.]+)/i)||[])[1]||'?';
+    var curAlm = (desc.match(/Almacén[:\s*]+[🏠🏭]?\s*\*?\*?([^\n*]+)/i)||[])[1]||'?';
+
+    // Detect changes
+    var changes = [];
+    if(String(curQty) !== String(row.qty)) changes.push('qty:'+curQty+'→'+row.qty);
+    if(parseFloat(String(curPvp).replace(',','.')) !== row.pvp) changes.push('pvp:'+curPvp+'→'+row.pvp.toFixed(2));
+    if(curAlm.trim() !== row.alm.trim()) changes.push('alm:'+curAlm.trim()+'→'+row.alm);
+
+    // Check if list needs to change
+    var currentCat = '';
+    var currentList = state.boardLists.find(function(l){return l.id===match.idList;});
+    if(currentList){
+      var ln = currentList.name.toLowerCase();
+      currentCat = ln.includes('activo')?'activa':ln.includes('dormida')?'dormida':'liquidar';
+    }
+    if(currentCat && currentCat !== row.cat) changes.push('lista:'+currentCat+'→'+row.cat);
+
+    var status = row.qty===0 ? 'zero'
+               : changes.length>0 ? 'update'
+               : 'ok';
+
+    return Object.assign({},row,{
+      status: status,
+      trelloCard: match,
+      changes: changes,
+      currentList: currentList ? currentList.name : '—',
+      currentCat: currentCat
+    });
+  });
+}
+
+// ── Build updated description ─────────────────────────────────────────────
+function buildDesc(oldDesc, row){
+  var d = oldDesc;
+  var almIcon = row.alm.toLowerCase().includes('vilafranca') ? '🏠' : '🏭';
+
+  // Update quantity
+  d = d.replace(/(Unidades en stock[:\s]+\*\*)\d+(\*\*)/i, '$1'+row.qty+'$2');
+  // Update PVP
+  d = d.replace(/(PVP[:\s]+\*\*)([\d,.]+)( €\*\*)/i, '$1'+row.pvp.toFixed(2)+'$3');
+  // Update almacén
+  d = d.replace(/(Almacén[:\s]+)[🏠🏭]?\s*\*\*[^\n*]+\*\*/i, '$1'+almIcon+' **'+row.alm+'**');
+  // Update última entrada
+  d = d.replace(/(Última entrada[:\s]+)\S+/i, '$1'+row.ult);
+
+  return d;
+}
+
+// ── RENDER ─────────────────────────────────────────────────────────────────
+function app(){ return document.getElementById('app'); }
+function render(){
+  if(state.step==='upload')   renderUpload();
+  else if(state.step==='preview')   renderPreview();
+  else if(state.step==='updating')  renderUpdating();
+  else if(state.step==='done')      renderDone();
+}
+
+function renderUpload(){
+  var html='<div>';
+  html+='<div style="font-family:\'Syne\',sans-serif;font-weight:800;font-size:20px;color:var(--navy);margin-bottom:4px">Actualizar Stock de Neumáticos</div>';
+  html+='<div style="font-size:12px;color:var(--muted);margin-bottom:20px">Sube el Excel de stock (<b>Stock_a_fecha_dada.xlsx</b>) para cruzar con las tarjetas del tablero y actualizar cantidades, precios y almacén.</div>';
+
+  html+='<div class="drop-zone" id="dz" onclick="document.getElementById(\'fi\').click()" '
+    +'ondragover="event.preventDefault();this.classList.add(\'over\')" '
+    +'ondragleave="this.classList.remove(\'over\')" '
+    +'ondrop="handleDrop(event)">';
+  html+='<div style="font-size:40px;margin-bottom:10px">📊</div>';
+  html+='<div style="font-weight:700;font-size:15px;color:#0f172a;margin-bottom:4px">Arrastra el Excel aquí</div>';
+  html+='<div style="font-size:12px;color:var(--muted);margin-bottom:14px">Stock_a_fecha_dada.xlsx</div>';
+  html+='<button class="btn btn-primary">Seleccionar archivo</button>';
+  html+='<input type="file" id="fi" accept=".xlsx,.xls" style="display:none" onchange="handleFile(this.files[0])">';
+  html+='</div>';
+
+  if(state.msg) html+='<div class="alert alert-'+(state.msg.t||'warn')+'">'+state.msg.m+'</div>';
+  html+='<div style="display:flex;justify-content:flex-end;margin-top:14px">';
+  html+='<button class="btn btn-ghost" onclick="t.closeModal()">Cancelar</button>';
+  html+='</div></div>';
+
+  app().innerHTML=html;
+  t.sizeTo('#app');
+}
+
+function handleDrop(e){
+  e.preventDefault();
+  document.getElementById('dz').classList.remove('over');
+  if(e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+}
+
+function handleFile(file){
+  if(!file) return;
+  state.msg = {t:'info', m:'Analizando '+file.name+'...'};
+  render();
+
+  parseExcel(file)
+  .then(function(rows){
+    state.rows = rows;
+    return loadBoard();
+  })
+  .then(function(){
+    state.matches = crossData(state.rows);
+    state.step = 'preview';
+    render();
+  })
+  .catch(function(err){
+    state.msg = {t:'warn', m:'❌ '+err};
+    render();
+  });
+}
+
+function renderPreview(){
+  var toUpdate  = state.matches.filter(function(m){return m.status==='update';});
+  var toZero    = state.matches.filter(function(m){return m.status==='zero';});
+  var ok        = state.matches.filter(function(m){return m.status==='ok';});
+  var noMatch   = state.matches.filter(function(m){return m.status==='nomatch';});
+  var total     = toUpdate.length + toZero.length;
+
+  var html='<div>';
+
+  // Stats
+  html+='<div class="stats">';
+  html+=stat(state.matches.length,'Total','#0f172a','#f8fafc','#e2e8f0');
+  html+=stat(toUpdate.length,'Actualizar','#92400e','#fef3c7','#fbbf24');
+  html+=stat(toZero.length,'Sin stock','#991b1b','#fee2e2','#fca5a5');
+  html+=stat(ok.length,'Sin cambios','#065f46','#d1fae5','#6ee7b7');
+  html+='</div>';
+
+  if(total===0){
+    html+='<div class="alert alert-ok">✓ Todo el stock está al día — no hay cambios que aplicar.</div>';
+  } else {
+    html+='<div class="alert alert-info">Se actualizarán <b>'+toUpdate.length+'</b> tarjetas y <b>'+toZero.length+'</b> se moverán a LIQUIDAR por stock cero.</div>';
+  }
+
+  // Main table
+  var showRows = state.matches.filter(function(m){return m.status!=='ok'&&m.status!=='nomatch';});
+  if(showRows.length){
+    html+='<div class="card" style="padding:0;overflow:hidden"><div style="overflow-x:auto"><table>';
+    html+='<thead><tr><th>Referencia</th><th>Descripción</th><th>Lista actual</th><th>Cambios</th><th>Estado</th></tr></thead><tbody>';
+    showRows.forEach(function(m){
+      var badgeCls = m.status==='zero'?'badge-zero':'badge-upd';
+      var badgeTxt = m.status==='zero'?'SIN STOCK':'ACTUALIZAR';
+      var chgHtml  = (m.changes||[]).map(function(c){
+        return '<span class="chg">'+c+'</span>';
+      }).join('<br>');
+      html+='<tr>'
+        +'<td><span class="ref">'+m.ref+'</span></td>'
+        +'<td style="font-size:11px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+m.desc.substring(0,40)+'</td>'
+        +'<td style="font-size:11px;color:var(--muted)">'+m.currentList+'</td>'
+        +'<td style="font-size:10px;line-height:1.8">'+chgHtml+'</td>'
+        +'<td><span class="badge '+badgeCls+'">'+badgeTxt+'</span></td>'
+        +'</tr>';
+    });
+    html+='</tbody></table></div></div>';
+  }
+
+  // No match collapsed
+  if(noMatch.length){
+    html+='<details style="margin-bottom:10px"><summary style="font-size:12px;font-weight:700;color:var(--muted);cursor:pointer;padding:6px 0">Sin tarjeta en Trello ('+noMatch.length+')</summary>';
+    html+='<div style="font-size:11px;color:var(--muted);padding:8px 0">';
+    noMatch.forEach(function(m){ html+='<div style="padding:2px 0">Ref: '+m.ref+' — '+m.desc.substring(0,50)+'</div>'; });
+    html+='</div></details>';
+  }
+
+  html+='<div style="display:flex;justify-content:space-between;margin-top:14px">';
+  html+='<button class="btn btn-ghost" onclick="state.step=\'upload\';state.msg=null;render()">← Volver</button>';
+  if(total>0) html+='<button class="btn btn-primary" onclick="applyUpdates()">✅ Aplicar '+total+' cambio'+(total>1?'s':'')+'</button>';
+  html+='</div></div>';
+
+  app().innerHTML=html;
+  t.sizeTo('#app');
+}
+
+function stat(val, lbl, color, bg, border){
+  return '<div class="stat" style="border-color:'+border+';background:'+bg+'">'
+    +'<div class="stat-val" style="color:'+color+'">'+val+'</div>'
+    +'<div class="stat-lbl">'+lbl+'</div>'
+    +'</div>';
+}
+
+// ── Apply updates ─────────────────────────────────────────────────────────
+var updateIdx = 0;
+
+function renderUpdating(){
+  var toProcess = state.matches.filter(function(m){return m.status==='update'||m.status==='zero';});
+  var pct = toProcess.length ? Math.round(updateIdx/toProcess.length*100) : 0;
+  app().innerHTML='<div style="text-align:center;padding:30px 16px">'
+    +'<div style="font-size:15px;font-weight:700;margin-bottom:6px">Actualizando tarjetas...</div>'
+    +'<div style="font-size:12px;color:var(--muted);margin-bottom:12px">'+updateIdx+' de '+toProcess.length+'</div>'
+    +'<div class="progress-bar"><div class="progress-fill" id="pf" style="width:'+pct+'%"></div></div>'
+    +'<div class="log" id="lg"></div>'
+    +'</div>';
+  t.sizeTo('#app');
+}
+
+function lg(msg, cls){
+  var el=document.getElementById('lg');
+  if(!el) return;
+  el.innerHTML+='<div class="'+(cls||'')+'">'+msg+'</div>';
+  el.scrollTop=el.scrollHeight;
+}
+
+function applyUpdates(){
+  var toProcess = state.matches.filter(function(m){return m.status==='update'||m.status==='zero';});
+  state.results=[]; updateIdx=0;
+  state.step='updating'; render();
+
+  function next(){
+    if(updateIdx>=toProcess.length){ state.step='done'; render(); return; }
+    var m = toProcess[updateIdx];
+    var card = m.trelloCard;
+
+    var payload = {};
+    // Build new description
+    var newDesc = buildDesc(card.desc||'', m);
+    if(newDesc !== card.desc) payload.desc = newDesc;
+
+    // Move to new list if category changed or qty=0
+    var targetCat = m.qty===0 ? 'liquidar' : m.cat;
+    var targetListId = LIST_IDS[targetCat];
+    if(targetListId && targetListId !== card.idList) payload.idList = targetListId;
+
+    fetch('https://api.trello.com/1/cards/'+card.id+'?key='+API_KEY+'&token='+API_TOKEN,{
+      method:'PUT',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(payload)
+    })
+    .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+    .then(function(){
+      state.results.push({ref:m.ref, status:'ok', changes:m.changes});
+      lg('✓ '+m.ref+' — '+(m.changes||[]).join(' · '),'ok');
+    })
+    .catch(function(err){
+      state.results.push({ref:m.ref, status:'err', err:err.message});
+      lg('✗ '+m.ref+': '+err.message,'err');
+    })
+    .finally(function(){
+      updateIdx++;
+      var pf=document.getElementById('pf');
+      if(pf) pf.style.width=Math.round(updateIdx/toProcess.length*100)+'%';
+      setTimeout(next, 220);
+    });
+  }
+  next();
+}
+
+// ── Done ──────────────────────────────────────────────────────────────────
+function renderDone(){
+  var ok  = state.results.filter(function(r){return r.status==='ok';});
+  var err = state.results.filter(function(r){return r.status==='err';});
+
+  var html='<div>';
+  html+='<div style="display:flex;align-items:center;gap:12px;padding:14px 16px;background:var(--green-l);border:2px solid #6ee7b7;border-radius:12px;margin-bottom:16px">'
+    +'<div style="font-size:28px">✅</div>'
+    +'<div><div style="font-family:\'Syne\',sans-serif;font-weight:800;font-size:16px;color:#065f46">Stock actualizado</div>'
+    +'<div style="font-size:12px;color:#059669"><b>'+ok.length+'</b> tarjetas actualizadas'+(err.length?' · <b>'+err.length+'</b> errores':'')+'</div></div>'
+    +'</div>';
+
+  if(ok.length){
+    html+='<div class="card"><div class="section-title">Actualizadas ('+ok.length+')</div>';
+    html+='<table><thead><tr><th>Referencia</th><th>Cambios aplicados</th></tr></thead><tbody>';
+    ok.forEach(function(r){
+      html+='<tr><td class="ref">'+r.ref+'</td><td style="font-size:11px;color:var(--amber)">'+(r.changes||[]).join(' · ')+'</td></tr>';
+    });
+    html+='</tbody></table></div>';
+  }
+
+  html+='<div style="display:flex;gap:8px;justify-content:center;margin-top:14px">';
+  html+='<button class="btn btn-ghost" onclick="state={step:\'upload\',rows:[],matches:[],boardCards:null,boardLists:null,results:[],msg:null};render()">Nueva importación</button>';
+  html+='<button class="btn btn-primary" onclick="t.closeModal()">Cerrar</button>';
+  html+='</div></div>';
+
+  app().innerHTML=html; t.sizeTo('#app');
+}
+
+render();
+</script>
+</body>
+</html>
